@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MoneyWise 3D — Understand Your Money. Control Your Future.</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/main.css" />
+  <link rel="stylesheet" href="css/responsive.css" />
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="gate-body">
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-violet"></div>
+    <div class="orb orb-cyan"></div>
+    <div class="orb orb-blue"></div>
+  </div>
+
+  <main class="gate-container">
+    <header class="gate-topbar">
+      <div class="brand-lockup">
+        <div class="brand-badge"><i data-lucide="layers"></i></div>
+        <div>
+          <h1 class="brand-title">MoneyWise 3D</h1>
+          <p class="brand-tagline">Understand Your Money. Control Your Future.</p>
+        </div>
+      </div>
+      <button type="button" id="gateThemeToggle" class="icon-btn" title="Toggle Dark / Light Mode" aria-label="Toggle Theme">
+        <i data-lucide="sun"></i>
+      </button>
+    </header>
+
+    <section class="glass-card gate-card">
+      <div class="gate-intro">
+        <span class="pill-badge"><i data-lucide="shield-check"></i> Private Google Sheets Vault</span>
+        <h2>Connect Your Financial Backend</h2>
+        <p>
+          Enter your deployed <strong>Google Apps Script Web App URL</strong> and <strong>API Secret Token</strong>.
+          Credentials stay in your browser storage on this device and are never embedded in repository code.
+        </p>
+      </div>
+
+      <form id="connectForm" class="stack-form" novalidate>
+        <div class="form-group">
+          <label for="apiUrlInput">Google Apps Script Web App URL</label>
+          <input
+            type="url"
+            id="apiUrlInput"
+            class="form-input"
+            placeholder="https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec"
+            required
+          />
+        </div>
+
+        <div class="form-group">
+          <label for="apiTokenInput">API Secret Token</label>
+          <div class="input-with-action">
+            <input
+              type="password"
+              id="apiTokenInput"
+              class="form-input"
+              placeholder="Enter your Script Property API_SECRET_TOKEN"
+              required
+            />
+            <button type="button" id="toggleTokenVisibility" class="icon-btn" title="Show / Hide Token">
+              <i data-lucide="eye"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="form-row-check">
+          <label class="checkbox-label">
+            <input type="checkbox" id="persistSessionCheck" checked />
+            <span>Remember connection on this device</span>
+          </label>
+        </div>
+
+        <div id="gateAlert" class="alert-box hidden" role="alert"></div>
+
+        <div class="gate-actions">
+          <button type="button" id="initDbBtn" class="btn btn-secondary">
+            <i data-lucide="database"></i>
+            <span>Initialize Sheets</span>
+          </button>
+          <button type="submit" id="connectEnterBtn" class="btn btn-primary">
+            <span>Connect &amp; Open Dashboard</span>
+            <i data-lucide="arrow-right"></i>
+          </button>
+        </div>
+      </form>
+
+      <div class="gate-footer-note">
+        <i data-lucide="info"></i>
+        <span>
+          New to MoneyWise 3D? Deploy <code>google-apps-script/Code.gs</code> with <code>SPREADSHEET_ID</code> and
+          <code>API_SECRET_TOKEN</code> in Script Properties first.
+        </span>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script>
+    (function initGate() {
+      if (window.lucide) lucide.createIcons();
+
+      const savedTheme = localStorage.getItem('mw3d_theme') || 'dark';
+      document.documentElement.setAttribute('data-theme', savedTheme);
+      updateThemeIcon(savedTheme);
+
+      const existingConfig = window.MoneyWiseAPI.getStoredConfig();
+      if (existingConfig.baseUrl) document.getElementById('apiUrlInput').value = existingConfig.baseUrl;
+      if (existingConfig.token) document.getElementById('apiTokenInput').value = existingConfig.token;
+
+      document.getElementById('gateThemeToggle').addEventListener('click', () => {
+        const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', current);
+        localStorage.setItem('mw3d_theme', current);
+        updateThemeIcon(current);
+      });
+
+      document.getElementById('toggleTokenVisibility').addEventListener('click', () => {
+        const inp = document.getElementById('apiTokenInput');
+        inp.type = inp.type === 'password' ? 'text' : 'password';
+      });
+
+      document.getElementById('initDbBtn').addEventListener('click', async () => {
+        const { url, token, persist } = readFormValues();
+        if (!url || !token) return showAlert('error', 'Please enter both Web App URL and API Secret Token.');
+        window.MoneyWiseAPI.saveConfig(url, token, persist);
+        setLoading(true);
+        showAlert('info', 'Initializing MoneyWise_Database worksheets...');
+        try {
+          const res = await window.MoneyWiseAPI.call('initDatabase', {});
+          showAlert(
+            'success',
+            `Database ready (${res.data.spreadsheetName}). Sheets initialized: ${
+              res.data.initializedSheets.length ? res.data.initializedSheets.join(', ') : 'All verified'
+            }.`
+          );
+        } catch (err) {
+          showAlert('error', err.message || 'Initialization failed.');
+        } finally {
+          setLoading(false);
+        }
+      });
+
+      document.getElementById('connectForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const { url, token, persist } = readFormValues();
+        if (!url || !token) return showAlert('error', 'Web App URL and API Secret Token are required.');
+        window.MoneyWiseAPI.saveConfig(url, token, persist);
+        setLoading(true);
+        showAlert('info', 'Verifying connection and loading financial vault...');
+        try {
+          await window.MoneyWiseAPI.call('ping', {});
+          window.location.href = 'dashboard.html';
+        } catch (err) {
+          showAlert('error', err.message || 'Connection failed. Check URL, deployment permissions, and token.');
+          setLoading(false);
+        }
+      });
+
+      function readFormValues() {
+        return {
+          url: document.getElementById('apiUrlInput').value.trim(),
+          token: document.getElementById('apiTokenInput').value.trim(),
+          persist: document.getElementById('persistSessionCheck').checked
+        };
+      }
+
+      function setLoading(busy) {
+        document.getElementById('initDbBtn').disabled = busy;
+        document.getElementById('connectEnterBtn').disabled = busy;
+      }
+
+      function showAlert(type, msg) {
+        const box = document.getElementById('gateAlert');
+        box.className = `alert-box alert-${type}`;
+        box.textContent = msg;
+        box.classList.remove('hidden');
+      }
+
+      function updateThemeIcon(theme) {
+        const btn = document.getElementById('gateThemeToggle');
+        btn.innerHTML = `<i data-lucide="${theme === 'dark' ? 'sun' : 'moon'}"></i>`;
+        if (window.lucide) lucide.createIcons();
+      }
+    })();
+  </script>
+</body>
+</html>

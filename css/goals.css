@@ -1,0 +1,228 @@
+/* MoneyWise 3D — Savings Goals & Contribution Ledger Styles */
+
+.goals-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 18px 20px;
+}
+
+.goals-header-bar h2 {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.goals-header-bar p {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.goals-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.goal-stat-card {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.goal-stat-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.goal-stat-value {
+  font-size: 1.28rem;
+  font-weight: 800;
+}
+
+.goals-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.goal-card {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.goal-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+}
+
+.goal-card.completed {
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+.goal-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.goal-title-wrap h3 {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.goal-cat-tag {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: rgba(139, 92, 246, 0.16);
+  color: #a78bfa;
+}
+
+[data-theme="light"] .goal-cat-tag {
+  color: #6d28d9;
+}
+
+.goal-status-badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.goal-status-badge.Active {
+  background: rgba(6, 182, 212, 0.16);
+  color: #22d3ee;
+}
+
+.goal-status-badge.Completed {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+}
+
+[data-theme="light"] .goal-status-badge.Active { color: #0e7490; }
+[data-theme="light"] .goal-status-badge.Completed { color: #047857; }
+
+.goal-desc {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.goal-progress-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.goal-amounts-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+
+.goal-amounts-row strong {
+  font-size: 1.05rem;
+}
+
+.goal-progress-track {
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+}
+
+.goal-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gradient-brand);
+  transition: width 0.4s ease;
+}
+
+.goal-card.completed .goal-progress-fill {
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+
+.goal-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.goal-meta-box {
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+
+.goal-meta-box span {
+  display: block;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.goal-meta-box strong {
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.goal-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.contrib-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.contrib-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.82rem;
+}
+
+@media (max-width: 1100px) {
+  .goals-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .goals-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .goals-summary-grid,
+  .goal-meta-grid {
+    grid-template-columns: 1fr;
+  }
+}

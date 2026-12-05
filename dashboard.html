@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MoneyWise 3D — Understand Your Money. Control Your Future.</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Stylesheets (Cache-busted) -->
+  <link rel="stylesheet" href="css/main.css?v=2" />
+  <link rel="stylesheet" href="css/dashboard.css?v=2" />
+  <link rel="stylesheet" href="css/transactions.css?v=2" />
+  <link rel="stylesheet" href="css/analytics.css?v=2" />
+  <link rel="stylesheet" href="css/budgets.css?v=2" />
+  <link rel="stylesheet" href="css/goals.css?v=2" />
+  <link rel="stylesheet" href="css/reports.css?v=2" />
+  <link rel="stylesheet" href="css/settings.css?v=2" />
+  <link rel="stylesheet" href="css/responsive.css?v=2" />
+
+  <!-- Core Libraries -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+</head>
+<body class="app-body">
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-violet"></div>
+    <div class="orb orb-cyan"></div>
+    <div class="orb orb-blue"></div>
+  </div>
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-lockup">
+          <div class="brand-badge"><i data-lucide="layers"></i></div>
+          <div>
+            <span class="brand-title">MoneyWise 3D</span>
+            <span class="brand-sub">Personal Finance Vault</span>
+          </div>
+        </div>
+        <button type="button" id="closeSidebarBtn" class="icon-btn mobile-only" aria-label="Close Menu">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <nav class="nav-list" aria-label="Primary Navigation">
+        <button type="button" class="nav-item active" data-section="dashboard">
+          <i data-lucide="layout-dashboard"></i>
+          <span>Dashboard</span>
+        </button>
+        <button type="button" class="nav-item" data-section="transactions">
+          <i data-lucide="arrow-left-right"></i>
+          <span>Transactions</span>
+        </button>
+        <button type="button" class="nav-item" data-section="analytics">
+          <i data-lucide="box"></i>
+          <span>3D Analytics</span>
+        </button>
+        <button type="button" class="nav-item" data-section="budgets">
+          <i data-lucide="pie-chart"></i>
+          <span>Budgets</span>
+        </button>
+        <button type="button" class="nav-item" data-section="goals">
+          <i data-lucide="target"></i>
+          <span>Savings Goals</span>
+        </button>
+        <button type="button" class="nav-item" data-section="insights">
+          <i data-lucide="sparkles"></i>
+          <span>Smart Insights</span>
+        </button>
+        <button type="button" class="nav-item" data-section="reports">
+          <i data-lucide="file-spreadsheet"></i>
+          <span>Reports &amp; Export</span>
+        </button>
+        <button type="button" class="nav-item" data-section="settings">
+          <i data-lucide="settings"></i>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="connection-status" id="sidebarConnectionBadge">
+          <span class="status-dot"></span>
+          <span>Google Sheets Connected</span>
+        </div>
+        <a href="index.html" class="btn btn-secondary btn-sm" style="width:100%; margin-top:8px;">
+          <i data-lucide="log-out"></i>
+          <span>Change Connection</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="main-column">
+      <!-- Top Header Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="openSidebarBtn" class="icon-btn mobile-only" aria-label="Open Menu">
+            <i data-lucide="menu"></i>
+          </button>
+          <div>
+            <h1 id="pageTitle" class="page-title">Dashboard</h1>
+            <p id="pageSubtitle" class="page-subtitle">Real-time cashflow, savings velocity &amp; spending overview</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" id="refreshAllBtn" class="btn btn-secondary btn-sm" title="Sync with Google Sheets">
+            <i data-lucide="refresh-cw"></i>
+            <span>Sync</span>
+          </button>
+          <button type="button" id="quickAddTxnBtn" class="btn btn-primary btn-sm">
+            <i data-lucide="plus"></i>
+            <span>Quick Add</span>
+          </button>
+          <button type="button" id="themeToggleBtn" class="icon-btn" title="Toggle Dark / Light Mode" aria-label="Toggle Theme">
+            <i data-lucide="sun"></i>
+          </button>
+        </div>
+      </header>
+
+      <!-- Global Toast Notification Container -->
+      <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+      <main class="content-area">
+        <!-- SECTION 1: DASHBOARD -->
+        <section id="section-dashboard" class="app-section active">
+          <div class="glass-card filter-toolbar">
+            <div class="period-buttons" role="group" aria-label="Dashboard Period Filter">
+              <button type="button" class="chip-btn active" data-period="current_month">Current Month</button>
+              <button type="button" class="chip-btn" data-period="previous_month">Previous Month</button>
+              <button type="button" class="chip-btn" data-period="current_year">Current Year</button>
+              <button type="button" class="chip-btn" data-period="custom">Custom Range</button>
+            </div>
+            <div id="customDateRangeBox" class="custom-date-box hidden">
+              <input type="date" id="dashStartDate" class="form-input form-input-sm" aria-label="Start Date" />
+              <span>to</span>
+              <input type="date" id="dashEndDate" class="form-input form-input-sm" aria-label="End Date" />
+              <button type="button" id="applyCustomPeriodBtn" class="btn btn-primary btn-sm">Apply</button>
+            </div>
+          </div>
+
+          <!-- 5 KPI Cards -->
+          <div class="kpi-grid">
+            <article class="glass-card kpi-card kpi-balance">
+              <div class="kpi-head">
+                <span>Total Balance (All-Time)</span>
+                <span class="kpi-icon icon-violet"><i data-lucide="wallet"></i></span>
+              </div>
+              <div id="kpiTotalBalance" class="kpi-value">₹0.00</div>
+              <div id="kpiAvgDaily" class="kpi-meta">Avg daily expense: ₹0.00</div>
+            </article>
+
+            <article class="glass-card kpi-card kpi-income">
+              <div class="kpi-head">
+                <span>Total Income</span>
+                <span class="kpi-icon icon-emerald"><i data-lucide="trending-up"></i></span>
+              </div>
+              <div id="kpiTotalIncome" class="kpi-value">₹0.00</div>
+              <div id="kpiIncomeDelta" class="kpi-meta">0.0% vs previous month</div>
+            </article>
+
+            <article class="glass-card kpi-card kpi-expense">
+              <div class="kpi-head">
+                <span>Total Expenses</span>
+                <span class="kpi-icon icon-rose"><i data-lucide="trending-down"></i></span>
+              </div>
+              <div id="kpiTotalExpenses" class="kpi-value">₹0.00</div>
+              <div id="kpiExpenseDelta" class="kpi-meta">0.0% vs previous month</div>
+            </article>
+
+            <article class="glass-card kpi-card kpi-savings">
+              <div class="kpi-head">
+                <span>Total Savings</span>
+                <span class="kpi-icon icon-cyan"><i data-lucide="piggy-bank"></i></span>
+              </div>
+              <div id="kpiTotalSavings" class="kpi-value">₹0.00</div>
+              <div id="kpiTopCategory" class="kpi-meta">Top category: None</div>
+            </article>
+
+            <article class="glass-card kpi-card kpi-rate">
+              <div class="kpi-head">
+                <span>Savings Percentage</span>
+                <span class="kpi-icon icon-blue"><i data-lucide="percent"></i></span>
+              </div>
+              <div id="kpiSavingsPct" class="kpi-value">0.00%</div>
+              <div id="momComparisonBadge" class="kpi-meta">Expense Δ vs Last Month: 0.0%</div>
+            </article>
+          </div>
+
+          <!-- Charts Row -->
+          <div class="dashboard-charts-grid">
+            <div class="glass-card chart-card">
+              <div class="card-header">
+                <div>
+                  <h3>Monthly Income vs Expense</h3>
+                  <span class="muted-tag">Cashflow trajectory</span>
+                </div>
+                <span id="trendYearLabel" class="pill-badge">Year 2026</span>
+              </div>
+              <div class="chart-canvas-wrap">
+                <canvas id="dashMonthlyTrendChart"></canvas>
+              </div>
+            </div>
+
+            <div class="glass-card chart-card">
+              <div class="card-header">
+                <div>
+                  <h3>Expense Distribution</h3>
+                  <span class="muted-tag">Category share for selected period</span>
+                </div>
+              </div>
+              <div class="chart-canvas-wrap">
+                <canvas id="dashCategoryDistChart"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Recent Transactions -->
+          <div class="glass-card section-block">
+            <div class="card-header">
+              <div>
+                <h3>Recent Transactions</h3>
+                <span class="muted-tag">Latest entries synced with Google Sheets</span>
+              </div>
+              <button type="button" class="link-btn" data-jump-section="transactions">View All</button>
+            </div>
+            <div id="recentTransactionsContainer" class="table-responsive">
+              <div class="empty-state">No transactions recorded yet. Click <strong>Quick Add</strong> to begin.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 2: TRANSACTIONS -->
+        <section id="section-transactions" class="app-section hidden"></section>
+
+        <!-- SECTION 3: 3D ANALYTICS -->
+        <section id="section-analytics" class="app-section hidden"></section>
+
+        <!-- SECTION 4: BUDGETS -->
+        <section id="section-budgets" class="app-section hidden"></section>
+
+        <!-- SECTION 5: SAVINGS GOALS -->
+        <section id="section-goals" class="app-section hidden"></section>
+
+        <!-- SECTION 6: SMART INSIGHTS -->
+        <section id="section-insights" class="app-section hidden"></section>
+
+        <!-- SECTION 7: REPORTS & EXPORT -->
+        <section id="section-reports" class="app-section hidden"></section>
+
+        <!-- SECTION 8: SETTINGS -->
+        <section id="section-settings" class="app-section hidden"></section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+    <button type="button" class="mobile-nav-btn active" data-section="dashboard">
+      <i data-lucide="layout-dashboard"></i>
+      <span>Home</span>
+    </button>
+    <button type="button" class="mobile-nav-btn" data-section="transactions">
+      <i data-lucide="arrow-left-right"></i>
+      <span>Txns</span>
+    </button>
+    <button type="button" class="mobile-nav-btn" data-section="analytics">
+      <i data-lucide="box"></i>
+      <span>3D</span>
+    </button>
+    <button type="button" class="mobile-nav-btn" data-section="budgets">
+      <i data-lucide="pie-chart"></i>
+      <span>Budgets</span>
+    </button>
+    <button type="button" class="mobile-nav-btn" data-section="goals">
+      <i data-lucide="target"></i>
+      <span>Goals</span>
+    </button>
+  </nav>
+
+  <!-- Quick Add Transaction Modal -->
+  <div id="quickTxnModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="quickTxnModalTitle">
+    <div class="glass-card modal-card">
+      <div class="modal-header">
+        <h3 id="quickTxnModalTitle">Quick Add Transaction</h3>
+        <button type="button" id="closeQuickTxnModal" class="icon-btn" aria-label="Close Modal">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <form id="quickTxnForm" class="stack-form" novalidate>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="qTxnType">Transaction Type</label>
+            <select id="qTxnType" class="form-select" required>
+              <option value="Expense">Expense</option>
+              <option value="Income">Income</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="qTxnDate">Date</label>
+            <input type="date" id="qTxnDate" class="form-input" required />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="qTxnTitle">Title / Payee</label>
+          <input type="text" id="qTxnTitle" class="form-input" placeholder="e.g., Grocery Supermarket, Monthly Salary" required />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="qTxnCategory">Category</label>
+            <select id="qTxnCategory" class="form-select" required></select>
+          </div>
+          <div class="form-group">
+            <label for="qTxnAmount">Amount</label>
+            <input type="number" id="qTxnAmount" class="form-input" step="0.01" min="0.01" placeholder="0.00" required />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="qTxnMethod">Payment Method</label>
+          <select id="qTxnMethod" class="form-select" required>
+            <option value="UPI">UPI</option>
+            <option value="Bank Transfer">Bank Transfer</option>
+            <option value="Credit Card">Credit Card</option>
+            <option value="Debit Card">Debit Card</option>
+            <option value="Cash">Cash</option>
+            <option value="Wallet">Wallet</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="qTxnDesc">Notes / Description (Optional)</label>
+          <input type="text" id="qTxnDesc" class="form-input" placeholder="Optional details..." />
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="cancelQuickTxnBtn" class="btn btn-secondary">Cancel</button>
+          <button type="submit" id="saveQuickTxnBtn" class="btn btn-primary">Save Transaction</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Application Scripts (All 11 Modules Wired, Cache-busted) -->
+  <script src="js/api.js?v=2"></script>
+  <script src="js/database.js?v=2"></script>
+  <script src="js/app.js?v=2"></script>
+  <script src="js/dashboard.js?v=2"></script>
+  <script src="js/transactions.js?v=2"></script>
+  <script src="js/analytics.js?v=2"></script>
+  <script src="js/budgets.js?v=2"></script>
+  <script src="js/goals.js?v=2"></script>
+  <script src="js/insights.js?v=2"></script>
+  <script src="js/reports.js?v=2"></script>
+  <script src="js/settings.js?v=2"></script>
+</body>
+</html>

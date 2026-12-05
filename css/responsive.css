@@ -1,0 +1,134 @@
+/* MoneyWise 3D — Tablet & Mobile Responsive Breakpoints */
+
+@media (max-width: 1280px) {
+  .kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dashboard-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .mobile-only {
+    display: inline-grid;
+  }
+
+ .app-shell {
+    z-index: auto;
+  }
+
+  .sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    height: 100dvh;
+    background: #141829;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    transform: translateX(-100%);
+    z-index: 1000;
+  }
+
+  [data-theme="light"] .sidebar {
+    background: #ffffff;
+  }
+
+  .sidebar.open {
+    transform: translateX(0);
+    box-shadow: 12px 0 36px rgba(0, 0, 0, 0.65);
+  }
+
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(3, 4, 9, 0.5);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    z-index: 900;
+  }
+
+  .sidebar-backdrop.hidden {
+    display: none !important;
+  }
+  .topbar {
+    padding: 14px 16px;
+  }
+
+  .content-area {
+    padding: 16px 16px 88px;
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mobile-bottom-nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 62px;
+    background: var(--bg-elevated);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    z-index: 450;
+  }
+
+  .mobile-nav-btn {
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 6px 10px;
+  }
+
+  .mobile-nav-btn.active {
+    color: var(--accent-violet);
+  }
+
+  .toast-container {
+    bottom: 76px;
+    right: 14px;
+    left: 14px;
+  }
+
+  .toast {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 600px) {
+  .kpi-grid,
+  .form-grid-2,
+  .form-grid-3 {
+    grid-template-columns: 1fr;
+  }
+
+  .page-subtitle {
+    display: none;
+  }
+
+  .topbar-actions .btn-primary span,
+  .topbar-actions .btn-secondary span {
+    display: none;
+  }
+
+  .topbar-actions .btn-primary,
+  .topbar-actions .btn-secondary {
+    padding: 9px;
+  }
+}
