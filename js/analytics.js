@@ -1,7 +1,7 @@
 /**
  * MoneyWise 3D — Three.js 3D Visualizations & Chart.js Comparative Graphs
  * Lazy-loaded on section activation; supports interactive drag-rotate, wheel zoom,
- * hover raycast tooltips, responsive resize, and 2D chart fallback for low-power devices.
+ * hover raycast tooltips, responsive resize, and 2D chart fallback when WebGL is unavailable.
  */
 (function (window) {
   'use strict';
@@ -14,8 +14,10 @@
 
   let isInitialized = false;
   let isActiveSection = false;
-  let use2DFallback = window.innerWidth < 768;
+  let use2DFallback = false;
+  let webglFailureReason = '';
   let autoRotateEnabled = true;
+  let threeLoadPromise = null;
 
   let analyticsState = {
     year: new Date().getFullYear(),
@@ -30,19 +32,74 @@
     }
   };
 
-  // Three.js scene controllers
   const scenes = {
     donut: null,
     bar: null,
     ring: null
   };
 
-  // Chart.js instances
   let incomeExpenseChart = null;
   let fallbackDonutChart = null;
   let fallbackBarChart = null;
   let fallbackRingChart = null;
   let animFrameId = null;
+
+  function ensureThreeLoaded() {
+    if (typeof THREE !== 'undefined') return Promise.resolve(true);
+    if (threeLoadPromise) return threeLoadPromise;
+
+    threeLoadPromise = new Promise((resolve) => {
+      const existing = document.querySelector('script[data-mw3d-three]');
+      if (existing) {
+        existing.addEventListener('load', () => resolve(typeof THREE !== 'undefined'), { once: true });
+        existing.addEventListener('error', () => resolve(false), { once: true });
+        return;
+      }
+
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/@vladkrutenyuk/three-umd/dist/three.umd.min.js';
+      script.async = true;
+      script.dataset.mw3dThree = '1';
+      script.onload = () => resolve(typeof THREE !== 'undefined');
+      script.onerror = () => {
+        const fallback = document.createElement('script');
+        fallback.src = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';
+        fallback.async = true;
+        fallback.onload = () => resolve(typeof THREE !== 'undefined');
+        fallback.onerror = () => resolve(false);
+        document.head.appendChild(fallback);
+      };
+      document.head.appendChild(script);
+    });
+
+    return threeLoadPromise;
+  }
+
+  function detectWebGLContext() {
+    if (typeof THREE === 'undefined') {
+      return { ok: false, reason: 'Three.js library not loaded' };
+    }
+    try {
+      const testCanvas = document.createElement('canvas');
+      const gl =
+        testCanvas.getContext('webgl2', { failIfMajorPerformanceCaveat: false }) ||
+        testCanvas.getContext('webgl', { failIfMajorPerformanceCaveat: false }) ||
+        testCanvas.getContext('experimental-webgl', { failIfMajorPerformanceCaveat: false });
+      if (!gl) {
+        return { ok: false, reason: 'WebGL context unavailable in browser' };
+      }
+      return { ok: true, reason: '' };
+    } catch (err) {
+      return { ok: false, reason: err && err.message ? err.message : 'WebGL blocked' };
+    }
+  }
+
+  function syncModeBadge() {
+    const lbl = document.getElementById('renderModeLabel');
+    if (lbl) {
+      lbl.textContent = use2DFallback ? 'Mode: 2D Lite' : 'Mode: 3D WebGL';
+    }
+  }
 
   function renderSectionMarkup() {
     const section = document.getElementById('section-analytics');
@@ -85,7 +142,6 @@
       </div>
 
       <div class="analytics-grid-2">
-        <!-- 1. 3D Donut Chart -->
         <div class="glass-card viz-card">
           <div class="viz-header">
             <div>
@@ -101,7 +157,6 @@
           <div id="donutLegend" class="viz-legend"></div>
         </div>
 
-        <!-- 2. 3D Monthly Expense Bar Chart -->
         <div class="glass-card viz-card">
           <div class="viz-header">
             <div>
@@ -117,7 +172,6 @@
           <div id="barLegend" class="viz-legend"></div>
         </div>
 
-        <!-- 3. Income vs Expense Comparative Graph -->
         <div class="glass-card viz-card">
           <div class="viz-header">
             <div>
@@ -131,7 +185,6 @@
           </div>
         </div>
 
-        <!-- 4. 3D Savings Progress Ring -->
         <div class="glass-card viz-card">
           <div class="viz-header">
             <div>
@@ -161,7 +214,6 @@
         </div>
       </div>
 
-      <!-- 5. Category Analysis -->
       <div class="glass-card category-analysis-card">
         <div class="viz-header">
           <div>
@@ -214,32 +266,56 @@
   }
 
   function createThreeScene(container, cameraPos) {
-    if (typeof THREE === 'undefined' || !container) return null;
+    if (!container) return null;
 
-    // Clear existing canvas if re-creating
+    const check = detectWebGLContext();
+    if (!check.ok) {
+      webglFailureReason = check.reason;
+      use2DFallback = true;
+      syncModeBadge();
+      return null;
+    }
+
     container.querySelectorAll('canvas').forEach((c) => c.remove());
 
-    const width = Math.max(240, container.clientWidth || 400);
-    const height = Math.max(220, container.clientHeight || 300);
+    const width = Math.max(280, container.clientWidth || 420);
+    const height = Math.max(240, container.clientHeight || 300);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
     camera.position.set(cameraPos[0], cameraPos[1], cameraPos[2]);
     camera.lookAt(0, 0, 0);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' });
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'default'
+      });
+    } catch (err) {
+      webglFailureReason = err && err.message ? err.message : 'WebGLRenderer error';
+      console.error('Three.js WebGLRenderer failed:', err);
+      use2DFallback = true;
+      syncModeBadge();
+      return null;
+    }
+
+    webglFailureReason = '';
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.display = 'block';
     container.insertBefore(renderer.domElement, container.firstChild);
 
-    const ambient = new THREE.AmbientLight(0xffffff, 0.85);
-    scene.add(ambient);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.9));
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.1);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.25);
     keyLight.position.set(5, 8, 6);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x8b5cf6, 0.7);
+    const rimLight = new THREE.DirectionalLight(0x22d3ee, 0.85);
     rimLight.position.set(-5, -3, -4);
     scene.add(rimLight);
 
@@ -256,12 +332,11 @@
       isDragging: false,
       prevX: 0,
       prevY: 0,
-      targetRotX: 0.42,
-      targetRotY: 0,
+      targetRotX: 0.45,
+      targetRotY: 0.25,
       zoomDist: camera.position.length()
     };
 
-    // Pointer rotation & zoom
     const onPointerDown = (e) => {
       ctrl.isDragging = true;
       ctrl.prevX = e.clientX;
@@ -288,8 +363,7 @@
         return;
       }
 
-      // Raycast hover tooltip
-      if (tooltip && ctrl.pickables.length > 0) {
+      if (tooltip && ctrl.pickables.length > 0 && rect.width > 0 && rect.height > 0) {
         const mouse = new THREE.Vector2(
           ((e.clientX - rect.left) / rect.width) * 2 - 1,
           -((e.clientY - rect.top) / rect.height) * 2 + 1
@@ -343,6 +417,44 @@
     return ctrl;
   }
 
+  function render2DDonutFallback(stage, cats) {
+    stage?.classList.add('chart-mode');
+    scenes.donut?.dispose?.();
+    scenes.donut = null;
+
+    stage?.querySelectorAll('canvas').forEach((c) => c.remove());
+    const canvas = document.createElement('canvas');
+    canvas.id = 'fallbackDonutCanvas';
+    stage?.insertBefore(canvas, stage.firstChild);
+
+    if (fallbackDonutChart) fallbackDonutChart.destroy();
+    if (!canvas || typeof Chart === 'undefined') return;
+
+    const note = webglFailureReason ? `2D Lite (${webglFailureReason})` : null;
+    showStageEmpty('donutStage', cats.length === 0 ? 'No expense records for this period.' : note);
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+
+    fallbackDonutChart = new Chart(canvas.getContext('2d'), {
+      type: 'doughnut',
+      data: {
+        labels: cats.length ? cats.map((c) => c.category) : ['No Expenses'],
+        datasets: [{
+          data: cats.length ? cats.map((c) => c.amount) : [1],
+          backgroundColor: cats.length
+            ? cats.map((c, i) => c.color || FALLBACK_COLORS[i % FALLBACK_COLORS.length])
+            : [isDark ? 'rgba(148,163,184,0.18)' : 'rgba(15,23,42,0.1)'],
+          borderWidth: 0
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '62%',
+        plugins: { legend: { labels: { color: isDark ? '#cbd5e1' : '#334155' } } }
+      }
+    });
+  }
+
   function build3DDonut() {
     const stage = document.getElementById('donutStage');
     const legend = document.getElementById('donutLegend');
@@ -356,41 +468,16 @@
       }).join('');
     }
 
-    if (use2DFallback || typeof THREE === 'undefined') {
-      stage?.classList.add('chart-mode');
-      scenes.donut?.dispose?.();
-      scenes.donut = null;
+    if (use2DFallback) {
+      render2DDonutFallback(stage, cats);
+      return;
+    }
 
-      let canvas = stage?.querySelector('canvas');
-      if (!canvas && stage) {
-        stage.innerHTML = '<canvas id="fallbackDonutCanvas"></canvas>';
-        canvas = stage.querySelector('canvas');
-      }
-      if (fallbackDonutChart) fallbackDonutChart.destroy();
-      if (!canvas || typeof Chart === 'undefined') return;
-
-      showStageEmpty('donutStage', cats.length === 0 ? 'No expense records for this period.' : null);
-      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-
-      fallbackDonutChart = new Chart(canvas.getContext('2d'), {
-        type: 'doughnut',
-        data: {
-          labels: cats.length ? cats.map((c) => c.category) : ['No Expenses'],
-          datasets: [{
-            data: cats.length ? cats.map((c) => c.amount) : [1],
-            backgroundColor: cats.length
-              ? cats.map((c, i) => c.color || FALLBACK_COLORS[i % FALLBACK_COLORS.length])
-              : [isDark ? 'rgba(148,163,184,0.18)' : 'rgba(15,23,42,0.1)'],
-            borderWidth: 0
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          cutout: '62%',
-          plugins: { legend: { labels: { color: isDark ? '#cbd5e1' : '#334155' } } }
-        }
-      });
+    if (!scenes.donut) {
+      scenes.donut = createThreeScene(stage, [0, 3.8, 5.4]);
+    }
+    if (use2DFallback || !scenes.donut) {
+      render2DDonutFallback(stage, cats);
       return;
     }
 
@@ -400,12 +487,7 @@
       fallbackDonutChart = null;
     }
 
-    if (!scenes.donut) {
-      scenes.donut = createThreeScene(stage, [0, 3.4, 5.2]);
-    }
     const ctrl = scenes.donut;
-    if (!ctrl) return;
-
     while (ctrl.group.children.length > 0) {
       ctrl.group.remove(ctrl.group.children[0]);
     }
@@ -413,6 +495,7 @@
 
     if (cats.length === 0 || analyticsState.totalExpense <= 0) {
       showStageEmpty('donutStage', 'No expense transactions available to render 3D Donut.');
+      ctrl.renderer.render(ctrl.scene, ctrl.camera);
       return;
     }
     showStageEmpty('donutStage', null);
@@ -420,7 +503,7 @@
     let startAngle = 0;
     const outerR = 1.85;
     const innerR = 0.95;
-    const depth = 0.48;
+    const depth = 0.55;
 
     cats.forEach((cat, idx) => {
       const share = cat.amount / analyticsState.totalExpense;
@@ -428,7 +511,6 @@
       if (sweep <= 0.005) return;
 
       const shape = new THREE.Shape();
-      const segs = Math.max(8, Math.ceil(sweep * 24));
       shape.absarc(0, 0, outerR, startAngle, startAngle + sweep, false);
       shape.absarc(0, 0, innerR, startAngle + sweep, startAngle, true);
       shape.closePath();
@@ -445,8 +527,8 @@
       const hex = cat.color || FALLBACK_COLORS[idx % FALLBACK_COLORS.length];
       const mat = new THREE.MeshStandardMaterial({
         color: new THREE.Color(hex),
-        roughness: 0.35,
-        metalness: 0.15
+        roughness: 0.3,
+        metalness: 0.2
       });
 
       const mesh = new THREE.Mesh(geom, mat);
@@ -457,6 +539,49 @@
       ctrl.pickables.push(mesh);
 
       startAngle += sweep;
+    });
+
+    ctrl.group.rotation.x = ctrl.targetRotX;
+    ctrl.group.rotation.y = ctrl.targetRotY;
+    ctrl.renderer.render(ctrl.scene, ctrl.camera);
+  }
+
+  function render2DBarFallback(stage, months, hasExpenses) {
+    stage?.classList.add('chart-mode');
+    scenes.bar?.dispose?.();
+    scenes.bar = null;
+
+    stage?.querySelectorAll('canvas').forEach((c) => c.remove());
+    const canvas = document.createElement('canvas');
+    canvas.id = 'fallbackBarCanvas';
+    stage?.insertBefore(canvas, stage.firstChild);
+
+    if (fallbackBarChart) fallbackBarChart.destroy();
+    if (!canvas || typeof Chart === 'undefined') return;
+
+    showStageEmpty('barStage', !hasExpenses ? 'No monthly expense records for this year.' : null);
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+
+    fallbackBarChart = new Chart(canvas.getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: months.map((m) => m.monthLabel),
+        datasets: [{
+          label: 'Monthly Expenses',
+          data: months.map((m) => m.expense),
+          backgroundColor: 'rgba(139, 92, 246, 0.8)',
+          borderRadius: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: isDark ? '#cbd5e1' : '#334155' } } },
+        scales: {
+          x: { ticks: { color: isDark ? '#cbd5e1' : '#334155' }, grid: { display: false } },
+          y: { ticks: { color: isDark ? '#cbd5e1' : '#334155' }, grid: { color: 'rgba(148,163,184,0.12)' } }
+        }
+      }
     });
   }
 
@@ -471,43 +596,16 @@
       legend.innerHTML = `<span class="legend-item"><span class="legend-swatch" style="background:#8b5cf6;"></span>Monthly Expense Bars (${analyticsState.year})</span>`;
     }
 
-    if (use2DFallback || typeof THREE === 'undefined') {
-      stage?.classList.add('chart-mode');
-      scenes.bar?.dispose?.();
-      scenes.bar = null;
+    if (use2DFallback) {
+      render2DBarFallback(stage, months, hasExpenses);
+      return;
+    }
 
-      let canvas = stage?.querySelector('canvas');
-      if (!canvas && stage) {
-        stage.innerHTML = '<canvas id="fallbackBarCanvas"></canvas>';
-        canvas = stage.querySelector('canvas');
-      }
-      if (fallbackBarChart) fallbackBarChart.destroy();
-      if (!canvas || typeof Chart === 'undefined') return;
-
-      showStageEmpty('barStage', !hasExpenses ? 'No monthly expense records for this year.' : null);
-      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-
-      fallbackBarChart = new Chart(canvas.getContext('2d'), {
-        type: 'bar',
-        data: {
-          labels: months.map((m) => m.monthLabel),
-          datasets: [{
-            label: 'Monthly Expenses',
-            data: months.map((m) => m.expense),
-            backgroundColor: 'rgba(139, 92, 246, 0.8)',
-            borderRadius: 6
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { labels: { color: isDark ? '#cbd5e1' : '#334155' } } },
-          scales: {
-            x: { ticks: { color: isDark ? '#cbd5e1' : '#334155' }, grid: { display: false } },
-            y: { ticks: { color: isDark ? '#cbd5e1' : '#334155' }, grid: { color: 'rgba(148,163,184,0.12)' } }
-          }
-        }
-      });
+    if (!scenes.bar) {
+      scenes.bar = createThreeScene(stage, [0, 3.4, 8.8]);
+    }
+    if (use2DFallback || !scenes.bar) {
+      render2DBarFallback(stage, months, hasExpenses);
       return;
     }
 
@@ -517,12 +615,7 @@
       fallbackBarChart = null;
     }
 
-    if (!scenes.bar) {
-      scenes.bar = createThreeScene(stage, [0, 3.2, 8.8]);
-    }
     const ctrl = scenes.bar;
-    if (!ctrl) return;
-
     while (ctrl.group.children.length > 0) {
       ctrl.group.remove(ctrl.group.children[0]);
     }
@@ -530,12 +623,12 @@
 
     if (!hasExpenses) {
       showStageEmpty('barStage', `No expense data recorded in ${analyticsState.year}.`);
+      ctrl.renderer.render(ctrl.scene, ctrl.camera);
       return;
     }
     showStageEmpty('barStage', null);
 
-    // Subtle base platform
-    const baseGeom = new THREE.BoxGeometry(8.6, 0.14, 1.4);
+    const baseGeom = new THREE.BoxGeometry(8.6, 0.16, 1.4);
     const baseMat = new THREE.MeshStandardMaterial({ color: 0x312e81, roughness: 0.6, metalness: 0.2 });
     const baseMesh = new THREE.Mesh(baseGeom, baseMat);
     baseMesh.position.set(0, -0.08, 0);
@@ -563,6 +656,10 @@
       ctrl.group.add(barMesh);
       ctrl.pickables.push(barMesh);
     });
+
+    ctrl.group.rotation.x = ctrl.targetRotX;
+    ctrl.group.rotation.y = ctrl.targetRotY;
+    ctrl.renderer.render(ctrl.scene, ctrl.camera);
   }
 
   function buildIncomeExpenseGraph() {
@@ -617,6 +714,39 @@
     });
   }
 
+  function render2DRingFallback(stage, saved, target) {
+    stage?.classList.add('chart-mode');
+    scenes.ring?.dispose?.();
+    scenes.ring = null;
+
+    stage?.querySelectorAll('canvas').forEach((c) => c.remove());
+    const canvas = document.createElement('canvas');
+    canvas.id = 'fallbackRingCanvas';
+    stage?.insertBefore(canvas, stage.firstChild);
+
+    if (fallbackRingChart) fallbackRingChart.destroy();
+    if (!canvas || typeof Chart === 'undefined') return;
+
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    fallbackRingChart = new Chart(canvas.getContext('2d'), {
+      type: 'doughnut',
+      data: {
+        labels: ['Saved', 'Remaining'],
+        datasets: [{
+          data: target > 0 ? [saved, Math.max(0, target - saved)] : [0, 1],
+          backgroundColor: ['#06b6d4', isDark ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.1)'],
+          borderWidth: 0
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '72%',
+        plugins: { legend: { labels: { color: isDark ? '#cbd5e1' : '#334155' } } }
+      }
+    });
+  }
+
   function build3DSavingsRing() {
     const stage = document.getElementById('ringStage');
     const currency = window.MoneyWiseDB.state.settings.currency_code || 'INR';
@@ -630,37 +760,16 @@
     document.getElementById('ringTargetVal').textContent = window.MoneyWiseApp.formatCurrency(target, currency);
     document.getElementById('ringPctVal').textContent = `${pct.toFixed(2)}%`;
 
-    if (use2DFallback || typeof THREE === 'undefined') {
-      stage?.classList.add('chart-mode');
-      scenes.ring?.dispose?.();
-      scenes.ring = null;
+    if (use2DFallback) {
+      render2DRingFallback(stage, saved, target);
+      return;
+    }
 
-      let canvas = stage?.querySelector('canvas');
-      if (!canvas && stage) {
-        stage.innerHTML = '<canvas id="fallbackRingCanvas"></canvas>';
-        canvas = stage.querySelector('canvas');
-      }
-      if (fallbackRingChart) fallbackRingChart.destroy();
-      if (!canvas || typeof Chart === 'undefined') return;
-
-      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-      fallbackRingChart = new Chart(canvas.getContext('2d'), {
-        type: 'doughnut',
-        data: {
-          labels: ['Saved', 'Remaining'],
-          datasets: [{
-            data: target > 0 ? [saved, Math.max(0, target - saved)] : [0, 1],
-            backgroundColor: ['#06b6d4', isDark ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.1)'],
-            borderWidth: 0
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          cutout: '72%',
-          plugins: { legend: { labels: { color: isDark ? '#cbd5e1' : '#334155' } } }
-        }
-      });
+    if (!scenes.ring) {
+      scenes.ring = createThreeScene(stage, [0, 0.3, 5.2]);
+    }
+    if (use2DFallback || !scenes.ring) {
+      render2DRingFallback(stage, saved, target);
       return;
     }
 
@@ -670,12 +779,7 @@
       fallbackRingChart = null;
     }
 
-    if (!scenes.ring) {
-      scenes.ring = createThreeScene(stage, [0, 0, 5.2]);
-    }
     const ctrl = scenes.ring;
-    if (!ctrl) return;
-
     while (ctrl.group.children.length > 0) {
       ctrl.group.remove(ctrl.group.children[0]);
     }
@@ -683,13 +787,11 @@
 
     showStageEmpty('ringStage', target <= 0 ? 'Create a Savings Goal to visualize target progress.' : null);
 
-    // Track ring
     const trackGeom = new THREE.TorusGeometry(1.45, 0.14, 20, 64);
     const trackMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.2 });
     const trackMesh = new THREE.Mesh(trackGeom, trackMat);
     ctrl.group.add(trackMesh);
 
-    // Progress arc
     const arcLen = Math.max(0.05, (pct / 100) * Math.PI * 2);
     const progGeom = new THREE.TorusGeometry(1.45, 0.22, 24, 64, arcLen);
     const progMat = new THREE.MeshStandardMaterial({
@@ -706,6 +808,10 @@
     };
     ctrl.group.add(progMesh);
     ctrl.pickables.push(progMesh);
+
+    ctrl.group.rotation.x = ctrl.targetRotX;
+    ctrl.group.rotation.y = ctrl.targetRotY;
+    ctrl.renderer.render(ctrl.scene, ctrl.camera);
   }
 
   function renderCategoryAnalysis() {
@@ -764,7 +870,7 @@
         const ctrl = scenes[key];
         if (!ctrl) return;
         if (autoRotateEnabled && !ctrl.isDragging) {
-          ctrl.targetRotY += 0.005;
+          ctrl.targetRotY += 0.006;
         }
         ctrl.group.rotation.y += (ctrl.targetRotY - ctrl.group.rotation.y) * 0.12;
         ctrl.group.rotation.x += (ctrl.targetRotX - ctrl.group.rotation.x) * 0.12;
@@ -780,8 +886,8 @@
     ['donut', 'bar', 'ring'].forEach((key) => {
       const ctrl = scenes[key];
       if (!ctrl || !ctrl.container) return;
-      const w = Math.max(240, ctrl.container.clientWidth || 400);
-      const h = Math.max(220, ctrl.container.clientHeight || 300);
+      const w = Math.max(280, ctrl.container.clientWidth || 420);
+      const h = Math.max(240, ctrl.container.clientHeight || 300);
       ctrl.camera.aspect = w / h;
       ctrl.camera.updateProjectionMatrix();
       ctrl.renderer.setSize(w, h);
@@ -791,6 +897,17 @@
   async function loadAnalyticsData() {
     if (!isInitialized) renderSectionMarkup();
     setLoadingState(true);
+
+    const hasThree = await ensureThreeLoaded();
+    if (!hasThree) {
+      webglFailureReason = 'Three.js library not loaded';
+      use2DFallback = true;
+      syncModeBadge();
+    } else if (webglFailureReason === 'Three.js library not loaded') {
+      webglFailureReason = '';
+      use2DFallback = false;
+      syncModeBadge();
+    }
 
     const period = document.getElementById('analyticsPeriodSelect')?.value || 'current_month';
     const year = parseInt(document.getElementById('analyticsYearSelect')?.value, 10) || new Date().getFullYear();
@@ -833,13 +950,25 @@
       if (lbl) lbl.textContent = `Auto-Rotate: ${autoRotateEnabled ? 'ON' : 'OFF'}`;
     });
 
-    document.getElementById('toggleRenderModeBtn')?.addEventListener('click', () => {
-      use2DFallback = !use2DFallback;
-      const lbl = document.getElementById('renderModeLabel');
-      if (lbl) lbl.textContent = use2DFallback ? 'Mode: 2D Lite' : 'Mode: 3D WebGL';
+    document.getElementById('toggleRenderModeBtn')?.addEventListener('click', async () => {
+      if (use2DFallback) {
+        const hasThree = await ensureThreeLoaded();
+        const check = hasThree ? detectWebGLContext() : { ok: false, reason: 'Three.js library not loaded' };
+        if (!check.ok) {
+          webglFailureReason = check.reason;
+          window.MoneyWiseApp?.showToast(`3D WebGL unavailable: ${check.reason}`, 'error');
+          return;
+        }
+        webglFailureReason = '';
+        use2DFallback = false;
+      } else {
+        use2DFallback = true;
+      }
+      syncModeBadge();
       build3DDonut();
       build3DBar();
       build3DSavingsRing();
+      handleResize();
     });
 
     window.addEventListener('resize', handleResize);
@@ -867,7 +996,7 @@
       startAnimationLoop();
     }
     loadAnalyticsData();
-    setTimeout(handleResize, 50);
+    setTimeout(handleResize, 60);
   }
 
   window.MoneyWiseApp?.onSectionActivate('analytics', activate);
