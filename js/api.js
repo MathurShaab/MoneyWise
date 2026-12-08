@@ -1,9 +1,17 @@
 /**
  * MoneyWise 3D — Google Apps Script Web App API Client
- * Features: Token storage, request deduplication, exponential retry, error normalization.
+ * Features: Pre-set default credentials, persistent token storage, request deduplication,
+ *           fetch timeout, exponential retry, and error normalization.
  */
 (function (window) {
   'use strict';
+
+  // Pre-set production/default credentials for seamless end-user auto-connection
+  const DEFAULT_CONFIG = {
+    baseUrl: 'https://script.google.com/macros/s/AKfycbwi5Qz0NucdJJSN2QPReVDGtS10NRuS2itBjDpiH5zWc1OkEQKHSvwND_6q6vVzNC9IZg/exec',
+    token: 'jmaathi07u10r@n@high@2025@court',
+    autoConnect: true
+  };
 
   const STORAGE_KEYS = {
     URL: 'mw3d_gas_url',
@@ -12,20 +20,67 @@
 
   const inflightRequests = new Map();
 
+  function hasValidDefaultConfig() {
+    const url = String(DEFAULT_CONFIG.baseUrl || '').trim();
+    const token = String(DEFAULT_CONFIG.token || '').trim();
+    return (
+      Boolean(url && token) &&
+      !url.includes('YOUR_DEPLOYMENT_ID') &&
+      !token.includes('YOUR_ACCESS_TOKEN')
+    );
+  }
+
   function getStoredConfig() {
-    const localUrl = localStorage.getItem(STORAGE_KEYS.URL) || '';
-    const localToken = localStorage.getItem(STORAGE_KEYS.TOKEN) || '';
-    const sessionUrl = sessionStorage.getItem(STORAGE_KEYS.URL) || '';
-    const sessionToken = sessionStorage.getItem(STORAGE_KEYS.TOKEN) || '';
+    const localUrl = (localStorage.getItem(STORAGE_KEYS.URL) || '').trim();
+    const localToken = (localStorage.getItem(STORAGE_KEYS.TOKEN) || '').trim();
+    const sessionUrl = (sessionStorage.getItem(STORAGE_KEYS.URL) || '').trim();
+    const sessionToken = (sessionStorage.getItem(STORAGE_KEYS.TOKEN) || '').trim();
+
+    if (localUrl && localToken) {
+      return {
+        baseUrl: localUrl,
+        token: localToken,
+        isPersisted: true,
+        isDefault: false
+      };
+    }
+
+    if (sessionUrl && sessionToken) {
+      return {
+        baseUrl: sessionUrl,
+        token: sessionToken,
+        isPersisted: false,
+        isDefault: false
+      };
+    }
+
+    // Automatically fall back to pre-set credentials and persist them in localStorage
+    if (hasValidDefaultConfig()) {
+      const cleanUrl = DEFAULT_CONFIG.baseUrl.trim();
+      const cleanToken = DEFAULT_CONFIG.token.trim();
+      try {
+        localStorage.setItem(STORAGE_KEYS.URL, cleanUrl);
+        localStorage.setItem(STORAGE_KEYS.TOKEN, cleanToken);
+      } catch (_) {
+        // Ignore storage quota / private mode issues
+      }
+      return {
+        baseUrl: cleanUrl,
+        token: cleanToken,
+        isPersisted: true,
+        isDefault: true
+      };
+    }
 
     return {
-      baseUrl: (localUrl || sessionUrl).trim(),
-      token: (localToken || sessionToken).trim(),
-      isPersisted: Boolean(localUrl && localToken)
+      baseUrl: '',
+      token: '',
+      isPersisted: false,
+      isDefault: false
     };
   }
 
-  function saveConfig(baseUrl, token, persist) {
+  function saveConfig(baseUrl, token, persist = true) {
     const cleanUrl = String(baseUrl || '').trim();
     const cleanToken = String(token || '').trim();
 
@@ -54,15 +109,21 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  async function postWithRetry(url, bodyObj, retries = 2) {
+  async function postWithRetry(url, bodyObj, retries = 2, timeoutMs = 15000) {
     let lastError = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
       try {
         const response = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(bodyObj)
+          body: JSON.stringify(bodyObj),
+          signal: controller ? controller.signal : undefined
         });
+
+        if (timer) clearTimeout(timer);
 
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}: Failed to reach Google Apps Script endpoint.`);
@@ -75,10 +136,14 @@
 
         return json;
       } catch (err) {
-        lastError = err;
+        if (timer) clearTimeout(timer);
+        lastError = err && err.name === 'AbortError'
+          ? new Error('Request timed out while contacting Google Sheets.')
+          : err;
+
         // Do not retry auth errors
-        if (err && /unauthorized/i.test(err.message)) {
-          throw err;
+        if (lastError && /unauthorized/i.test(lastError.message)) {
+          throw lastError;
         }
         if (attempt < retries) {
           await sleep(400 * Math.pow(2, attempt));
@@ -111,7 +176,12 @@
       return inflightRequests.get(dedupeKey);
     }
 
-    const promise = postWithRetry(cfg.baseUrl, bodyObj, options.retries ?? 2).finally(() => {
+    const promise = postWithRetry(
+      cfg.baseUrl,
+      bodyObj,
+      options.retries ?? 2,
+      options.timeoutMs ?? 15000
+    ).finally(() => {
       if (dedupeKey) inflightRequests.delete(dedupeKey);
     });
 
@@ -123,6 +193,8 @@
   }
 
   window.MoneyWiseAPI = {
+    DEFAULT_CONFIG,
+    hasValidDefaultConfig,
     getStoredConfig,
     saveConfig,
     clearConfig,

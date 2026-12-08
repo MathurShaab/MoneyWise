@@ -50,6 +50,22 @@
     sectionListeners.get(sectionName).push(handler);
   }
 
+  function setSplashState(visible, statusText) {
+    const splash = document.getElementById('mwSplashLoader');
+    const txt = document.getElementById('mwSplashText');
+    if (txt && statusText) txt.textContent = statusText;
+    if (!splash) return;
+    splash.classList.toggle('is-hidden', !visible);
+  }
+
+  function setSyncButtonLoading(isSyncing) {
+    const syncBtn = document.getElementById('refreshAllBtn');
+    if (!syncBtn) return;
+    syncBtn.disabled = isSyncing;
+    const label = syncBtn.querySelector('span');
+    if (label) label.textContent = isSyncing ? 'Syncing...' : 'Sync';
+  }
+
   function formatCurrency(amount, currencyCode = 'INR') {
     const num = Number(amount) || 0;
     const isNeg = num < 0;
@@ -247,20 +263,20 @@
   }
 
   async function handleSyncClick() {
-    const syncBtn = document.getElementById('refreshAllBtn');
-    if (syncBtn) syncBtn.disabled = true;
+    setSyncButtonLoading(true);
     try {
       window.MoneyWiseDB?.invalidateCache?.();
       showToast('Syncing latest records from Google Sheets...', 'info');
       if (typeof window.MoneyWiseDashboard?.loadAndRender === 'function') {
         await window.MoneyWiseDashboard.loadAndRender(true);
       }
+      setConnectionIndicator(true, 'Google Sheets Connected');
       document.dispatchEvent(new CustomEvent('mw3d:dataupdated'));
       showToast('Financial data synchronized.', 'success');
     } catch (err) {
       showToast(err.message || 'Failed to synchronize data.', 'error');
     } finally {
-      if (syncBtn) syncBtn.disabled = false;
+      setSyncButtonLoading(false);
     }
   }
 
@@ -380,20 +396,55 @@
 
     const cfg = window.MoneyWiseAPI?.getStoredConfig?.() || {};
     if (!cfg.baseUrl || !cfg.token) {
-      window.location.href = 'index.html';
+      window.location.href = 'index.html?setup=1';
       return;
     }
 
-    try {
-      await window.MoneyWiseDB.bootstrap(false);
+    // Safety timer so splash never traps the user on slow/offline networks
+    const splashSafetyTimer = setTimeout(() => setSplashState(false), 6000);
+
+    const hasCachedSnapshot = Boolean(
+      window.MoneyWiseDB?.state?.meta?.hasHydratedCache &&
+      window.MoneyWiseDB?.state?.dashboard
+    );
+
+    if (hasCachedSnapshot) {
+      // Cached snapshot exists: render immediately, dismiss splash, and avoid redundant network calls
       applyTheme(window.MoneyWiseDB.state?.settings?.theme || savedTheme);
-      setConnectionIndicator(true, 'Google Sheets Connected');
+      setConnectionIndicator(true, 'Loaded from Cache');
+      if (typeof window.MoneyWiseDashboard?.renderFromState === 'function') {
+        await window.MoneyWiseDashboard.renderFromState();
+      }
+      clearTimeout(splashSafetyTimer);
+      setSplashState(false);
+      return;
+    }
+
+    // First launch with empty cache: keep splash + YouTube shimmer skeletons visible until data arrives
+    setSplashState(true, 'Syncing your MoneyWise Vault...');
+    window.MoneyWiseDashboard?.setSkeletonState?.(true);
+
+    try {
+      const data = await window.MoneyWiseDB.bootstrap(true);
+      applyTheme(window.MoneyWiseDB.state?.settings?.theme || savedTheme);
+
+      if (data && data._fromOfflineCache) {
+        setConnectionIndicator(false, 'Offline • Cached Snapshot');
+        showToast('Offline mode — showing saved data.', 'info');
+      } else {
+        setConnectionIndicator(true, 'Google Sheets Connected');
+      }
+
       if (typeof window.MoneyWiseDashboard?.renderFromState === 'function') {
         await window.MoneyWiseDashboard.renderFromState();
       }
     } catch (err) {
+      window.MoneyWiseDashboard?.setSkeletonState?.(false);
       setConnectionIndicator(false, 'Connection Error');
       showToast(err.message || 'Unable to load initial data.', 'error');
+    } finally {
+      clearTimeout(splashSafetyTimer);
+      setSplashState(false);
     }
   }
 
@@ -412,6 +463,7 @@
     showToast,
     applyTheme,
     setConnectionIndicator,
+    setSplashState,
     openQuickTxnModal,
     closeQuickTxnModal,
     populateQuickCategorySelect

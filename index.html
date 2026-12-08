@@ -7,9 +7,31 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/main.css" />
-  <link rel="stylesheet" href="css/responsive.css" />
+  <link rel="stylesheet" href="css/main.css?v=3" />
+  <link rel="stylesheet" href="css/responsive.css?v=4" />
   <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    .auto-launch-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 14px;
+      padding: 36px 20px;
+    }
+    .spin-loader {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 3px solid rgba(139, 92, 246, 0.22);
+      border-top-color: var(--accent-cyan, #22d3ee);
+      animation: mwSpin 0.8s linear infinite;
+    }
+    @keyframes mwSpin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
 </head>
 <body class="gate-body">
   <div class="ambient-bg" aria-hidden="true">
@@ -32,13 +54,29 @@
       </button>
     </header>
 
-    <section class="glass-card gate-card">
+    <!-- Shown automatically when pre-set or saved credentials exist -->
+    <section id="autoLaunchCard" class="glass-card gate-card hidden">
+      <div class="auto-launch-box">
+        <div class="spin-loader" aria-hidden="true"></div>
+        <h2>Opening Your MoneyWise Vault</h2>
+        <p id="autoLaunchStatus" style="color: var(--text-secondary); font-size: 0.9rem;">
+          Connecting to Google Sheets &amp; preparing cached snapshot...
+        </p>
+        <button type="button" id="manualSetupOverrideBtn" class="btn btn-secondary btn-sm" style="margin-top: 6px;">
+          <i data-lucide="sliders"></i>
+          <span>Configure Connection Manually</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Manual Setup Card (Shown only when no credentials exist or ?setup=1 is passed) -->
+    <section id="manualSetupCard" class="glass-card gate-card">
       <div class="gate-intro">
         <span class="pill-badge"><i data-lucide="shield-check"></i> Private Google Sheets Vault</span>
         <h2>Connect Your Financial Backend</h2>
         <p>
           Enter your deployed <strong>Google Apps Script Web App URL</strong> and <strong>API Secret Token</strong>.
-          Credentials stay in your browser storage on this device and are never embedded in repository code.
+          Credentials stay saved on this device for instant one-tap launch.
         </p>
       </div>
 
@@ -101,7 +139,7 @@
     </section>
   </main>
 
-  <script src="js/api.js"></script>
+  <script src="js/api.js?v=3"></script>
   <script>
     (function initGate() {
       if (window.lucide) lucide.createIcons();
@@ -110,9 +148,35 @@
       document.documentElement.setAttribute('data-theme', savedTheme);
       updateThemeIcon(savedTheme);
 
+      const params = new URLSearchParams(window.location.search);
+      const isManualSetupRequested = params.get('setup') === '1';
       const existingConfig = window.MoneyWiseAPI.getStoredConfig();
+
       if (existingConfig.baseUrl) document.getElementById('apiUrlInput').value = existingConfig.baseUrl;
       if (existingConfig.token) document.getElementById('apiTokenInput').value = existingConfig.token;
+
+      let cancelAutoRedirect = false;
+
+      // Auto-redirect immediately if credentials are pre-set or stored and user didn't explicitly request setup
+      if (existingConfig.baseUrl && existingConfig.token && !isManualSetupRequested) {
+        document.getElementById('manualSetupCard').classList.add('hidden');
+        document.getElementById('autoLaunchCard').classList.remove('hidden');
+
+        // Ensure config stays persisted on this device
+        window.MoneyWiseAPI.saveConfig(existingConfig.baseUrl, existingConfig.token, true);
+
+        setTimeout(() => {
+          if (!cancelAutoRedirect) {
+            window.location.replace('dashboard.html');
+          }
+        }, 350);
+      }
+
+      document.getElementById('manualSetupOverrideBtn')?.addEventListener('click', () => {
+        cancelAutoRedirect = true;
+        document.getElementById('autoLaunchCard').classList.add('hidden');
+        document.getElementById('manualSetupCard').classList.remove('hidden');
+      });
 
       document.getElementById('gateThemeToggle').addEventListener('click', () => {
         const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';

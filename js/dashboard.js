@@ -12,18 +12,38 @@
   function setSkeletonState(isLoading) {
     const ids = [
       'kpiTotalBalance', 'kpiTotalIncome', 'kpiTotalExpenses',
-      'kpiTotalSavings', 'kpiSavingsPct'
+      'kpiTotalSavings', 'kpiSavingsPct', 'kpiAvgDaily',
+      'kpiIncomeDelta', 'kpiExpenseDelta', 'kpiTopCategory',
+      'momComparisonBadge'
     ];
     ids.forEach((id) => {
       const el = document.getElementById(id);
-      if (el) el.classList.toggle('skeleton', isLoading);
+      if (!el) return;
+      el.classList.toggle('yt-skeleton', isLoading);
+      el.classList.toggle('skeleton', isLoading);
+      if (isLoading && (!el.textContent.trim() || el.textContent === '₹0.00' || el.textContent === '0.00%' || el.textContent === '—')) {
+        el.textContent = '₹88,888.00';
+      }
     });
+
+    const recentContainer = document.getElementById('recentTransactionsContainer');
+    if (recentContainer && isLoading && !window.MoneyWiseDB?.state?.dashboard?.recentTransactions?.length) {
+      recentContainer.innerHTML = `
+        <div class="stack-form" style="padding: 8px 0;">
+          <div class="yt-skeleton" style="height: 36px; width: 100%;"></div>
+          <div class="yt-skeleton" style="height: 36px; width: 100%;"></div>
+          <div class="yt-skeleton" style="height: 36px; width: 92%;"></div>
+        </div>
+      `;
+    }
   }
 
   function renderKpis(data) {
-    const currency = window.MoneyWiseDB.state.settings.currency_code || 'INR';
-    const kpis = (data && data.kpis) || {};
-    const mom = (data && data.previousMonthComparison) || {};
+    if (!data) return;
+
+    const currency = window.MoneyWiseDB?.state?.settings?.currency_code || 'INR';
+    const kpis = data.kpis || {};
+    const mom = data.previousMonthComparison || {};
 
     const balanceEl = document.getElementById('kpiTotalBalance');
     const incomeEl = document.getElementById('kpiTotalIncome');
@@ -70,92 +90,116 @@
   function renderCharts(data) {
     const trendCanvas = document.getElementById('dashMonthlyTrendChart');
     const catCanvas = document.getElementById('dashCategoryDistChart');
-    if (!trendCanvas || !catCanvas || typeof Chart === 'undefined') return;
+    if (!trendCanvas || !catCanvas || typeof Chart === 'undefined' || !data) return;
 
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     const textColor = isDark ? '#cbd5e1' : '#334155';
     const gridColor = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.08)';
 
-    const trends = (data && data.monthlyTrends) || [];
+    const trends = data.monthlyTrends || [];
     const trendYearEl = document.getElementById('trendYearLabel');
     if (trendYearEl && trends.length > 0) {
       trendYearEl.textContent = `Year ${trends[0].year}`;
     }
 
-    if (monthlyTrendChart) monthlyTrendChart.destroy();
-    monthlyTrendChart = new Chart(trendCanvas.getContext('2d'), {
-      type: 'bar',
-      data: {
-        labels: trends.map((m) => m.monthLabel),
-        datasets: [
-          {
-            label: 'Income',
-            data: trends.map((m) => m.income),
-            backgroundColor: 'rgba(16, 185, 129, 0.75)',
-            borderRadius: 6
-          },
-          {
-            label: 'Expenses',
-            data: trends.map((m) => m.expense),
-            backgroundColor: 'rgba(139, 92, 246, 0.78)',
-            borderRadius: 6
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { labels: { color: textColor } }
+    const trendLabels = trends.map((m) => m.monthLabel);
+    const incomeData = trends.map((m) => m.income);
+    const expenseData = trends.map((m) => m.expense);
+
+    if (monthlyTrendChart) {
+      monthlyTrendChart.data.labels = trendLabels;
+      monthlyTrendChart.data.datasets[0].data = incomeData;
+      monthlyTrendChart.data.datasets[1].data = expenseData;
+      monthlyTrendChart.options.plugins.legend.labels.color = textColor;
+      monthlyTrendChart.options.scales.x.ticks.color = textColor;
+      monthlyTrendChart.options.scales.y.ticks.color = textColor;
+      monthlyTrendChart.options.scales.y.grid.color = gridColor;
+      monthlyTrendChart.update();
+    } else {
+      monthlyTrendChart = new Chart(trendCanvas.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: trendLabels,
+          datasets: [
+            {
+              label: 'Income',
+              data: incomeData,
+              backgroundColor: 'rgba(16, 185, 129, 0.75)',
+              borderRadius: 6
+            },
+            {
+              label: 'Expenses',
+              data: expenseData,
+              backgroundColor: 'rgba(139, 92, 246, 0.78)',
+              borderRadius: 6
+            }
+          ]
         },
-        scales: {
-          x: { ticks: { color: textColor }, grid: { display: false } },
-          y: { ticks: { color: textColor }, grid: { color: gridColor } }
-        }
-      }
-    });
-
-    const cats = (data && data.categoryAnalytics && data.categoryAnalytics.categories) || [];
-    if (categoryDistChart) categoryDistChart.destroy();
-
-    const palette = ['#8b5cf6', '#06b6d4', '#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#6366f1', '#14b8a6'];
-    categoryDistChart = new Chart(catCanvas.getContext('2d'), {
-      type: 'doughnut',
-      data: {
-        labels: cats.length ? cats.map((c) => c.category) : ['No Expenses'],
-        datasets: [
-          {
-            data: cats.length ? cats.map((c) => c.amount) : [1],
-            backgroundColor: cats.length
-              ? cats.map((c, idx) => c.color || palette[idx % palette.length])
-              : [isDark ? 'rgba(148,163,184,0.18)' : 'rgba(15,23,42,0.1)'],
-            borderWidth: 0
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { labels: { color: textColor } }
+          },
+          scales: {
+            x: { ticks: { color: textColor }, grid: { display: false } },
+            y: { ticks: { color: textColor }, grid: { color: gridColor } }
           }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        cutout: '64%',
-        plugins: {
-          legend: { position: 'right', labels: { color: textColor, boxWidth: 12 } }
         }
-      }
-    });
+      });
+    }
+
+    const cats = (data.categoryAnalytics && data.categoryAnalytics.categories) || [];
+    const palette = ['#8b5cf6', '#06b6d4', '#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#6366f1', '#14b8a6'];
+    const catLabels = cats.length ? cats.map((c) => c.category) : ['No Expenses'];
+    const catValues = cats.length ? cats.map((c) => c.amount) : [1];
+    const catColors = cats.length
+      ? cats.map((c, idx) => c.color || palette[idx % palette.length])
+      : [isDark ? 'rgba(148,163,184,0.18)' : 'rgba(15,23,42,0.1)'];
+
+    if (categoryDistChart) {
+      categoryDistChart.data.labels = catLabels;
+      categoryDistChart.data.datasets[0].data = catValues;
+      categoryDistChart.data.datasets[0].backgroundColor = catColors;
+      categoryDistChart.options.plugins.legend.labels.color = textColor;
+      categoryDistChart.update();
+    } else {
+      categoryDistChart = new Chart(catCanvas.getContext('2d'), {
+        type: 'doughnut',
+        data: {
+          labels: catLabels,
+          datasets: [
+            {
+              data: catValues,
+              backgroundColor: catColors,
+              borderWidth: 0
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '64%',
+          plugins: {
+            legend: { position: 'right', labels: { color: textColor, boxWidth: 12 } }
+          }
+        }
+      });
+    }
   }
 
   function renderRecentTransactions(data) {
     const container = document.getElementById('recentTransactionsContainer');
-    if (!container) return;
+    if (!container || !data) return;
 
-    const txns = (data && data.recentTransactions) || [];
+    const txns = data.recentTransactions || [];
     if (txns.length === 0) {
       container.innerHTML = '<div class="empty-state">No transactions recorded for this period yet. Click <strong>Quick Add</strong> to create one.</div>';
       return;
     }
 
-    const currency = window.MoneyWiseDB.state.settings.currency_code || 'INR';
-    const dateFmt = window.MoneyWiseDB.state.settings.date_format || 'DD-MM-YYYY';
+    const currency = window.MoneyWiseDB?.state?.settings?.currency_code || 'INR';
+    const dateFmt = window.MoneyWiseDB?.state?.settings?.date_format || 'DD-MM-YYYY';
 
     const rowsHtml = txns.map((t) => {
       const isIncome = t.Type === 'Income';
@@ -193,21 +237,34 @@
   }
 
   async function renderFromState() {
-    const dashData = window.MoneyWiseDB.state.dashboard;
+    const dashData = window.MoneyWiseDB?.state?.dashboard;
+    if (!dashData) {
+      setSkeletonState(true);
+      return;
+    }
     renderKpis(dashData);
     renderCharts(dashData);
     renderRecentTransactions(dashData);
     setSkeletonState(false);
   }
 
-  async function loadAndRender(forceRefresh = true) {
-    setSkeletonState(true);
+  async function loadAndRender(forceRefresh = false) {
+    const hasExistingData = Boolean(window.MoneyWiseDB?.state?.dashboard);
+    if (!hasExistingData || forceRefresh) {
+      setSkeletonState(!hasExistingData);
+    }
+
     try {
       await window.MoneyWiseDB.refreshDashboard(forceRefresh);
       await renderFromState();
     } catch (err) {
       setSkeletonState(false);
-      window.MoneyWiseApp?.showToast(err.message || 'Failed to update dashboard.', 'error');
+      if (window.MoneyWiseDB?.state?.dashboard) {
+        await renderFromState();
+        window.MoneyWiseApp?.showToast('Showing saved dashboard snapshot.', 'info');
+      } else {
+        window.MoneyWiseApp?.showToast(err.message || 'Failed to update dashboard.', 'error');
+      }
     }
   }
 
@@ -227,6 +284,8 @@
         customBox?.classList.add('hidden');
 
         const now = new Date();
+        // Clear current dashboard reference before setPeriod so uncached periods show shimmer instead of stale numbers
+        window.MoneyWiseDB.state.dashboard = null;
         window.MoneyWiseDB.setPeriod({
           period,
           year: now.getFullYear(),
@@ -234,7 +293,13 @@
           startDate: '',
           endDate: ''
         });
-        await loadAndRender(false);
+
+        if (window.MoneyWiseDB.state.dashboard) {
+          await renderFromState();
+        } else {
+          setSkeletonState(true);
+          await loadAndRender(false);
+        }
       });
     });
 
@@ -245,24 +310,45 @@
         window.MoneyWiseApp?.showToast('Select a valid Start Date and End Date.', 'error');
         return;
       }
+
+      window.MoneyWiseDB.state.dashboard = null;
       window.MoneyWiseDB.setPeriod({
         period: 'custom',
         startDate,
         endDate
       });
-      await loadAndRender(false);
+
+      if (window.MoneyWiseDB.state.dashboard) {
+        await renderFromState();
+      } else {
+        setSkeletonState(true);
+        await loadAndRender(false);
+      }
     });
 
     document.addEventListener('mw3d:themechange', () => {
-      renderCharts(window.MoneyWiseDB.state.dashboard);
+      if (window.MoneyWiseDB?.state?.dashboard) {
+        renderCharts(window.MoneyWiseDB.state.dashboard);
+      }
     });
   }
 
-  document.addEventListener('DOMContentLoaded', bindPeriodControls);
+  // Hydrate immediately if snapshot already loaded in MoneyWiseDB
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      bindPeriodControls();
+      renderFromState();
+    });
+  } else {
+    bindPeriodControls();
+    renderFromState();
+  }
+
   window.MoneyWiseApp?.onSectionActivate('dashboard', () => renderFromState());
 
   window.MoneyWiseDashboard = {
     loadAndRender,
-    renderFromState
+    renderFromState,
+    setSkeletonState
   };
 })(window);
